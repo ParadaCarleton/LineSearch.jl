@@ -230,6 +230,20 @@ end
     @test isfinite(sol.step_size)
 end
 
+@testset "RobustNonMonotoneLineSearch shrinks a step whose trial residual is NaN" begin
+    using CommonSolve: init, solve!
+    using SciMLBase: NonlinearProblem, successful_retcode
+
+    """atan, NaN past `|u| = 1.5`: Newton from 1.45 steps to -1.55, past that bound."""
+    r(u, p) = ifelse.(abs.(u) .< 1.5, atan.(u), NaN)
+    u0 = [1.45]
+    du = -atan.(u0) .* (1 .+ u0 .^ 2)
+    cache = init(NonlinearProblem(r, u0), RobustNonMonotoneLineSearch(), r(u0, nothing), u0)
+    sol = solve!(cache, u0, du)
+    @test successful_retcode(sol.retcode)
+    @test 0 < sol.step_size < 1
+end
+
 @testset "Static Strong Wolfe residual mode" begin
     using CommonSolve: init, solve!
     using SciMLBase: NonlinearProblem, ReturnCode

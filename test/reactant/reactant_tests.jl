@@ -93,14 +93,15 @@ end
     nan_residual(u, p) = ifelse.(u .< 0, NaN, u .^ 2 .- 1)
     u, du = [0.5, 0.2], [-10.0, 3.0]
     alg = RobustNonMonotoneLineSearch(; maxiters = 3)
+    # Each NaN trial shrinks its step by tau_min, so the third trial, at 0.01, is finite.
     α_host, ok_host, _ = line_search(nan_residual, u, du, nothing, alg)
-    @test α_host == 1.0
-    @test !ok_host
+    @test α_host ≈ 0.01
+    @test ok_host
     α_jit, ok_jit, _ = @jit line_search(
         nan_residual, Reactant.to_rarray(u), Reactant.to_rarray(du), nothing, alg
     )
-    @test Float64(α_jit) == 1.0
-    @test !Bool(ok_jit)
+    @test Float64(α_jit) ≈ 0.01
+    @test Bool(ok_jit)
 end
 
 # Merits whose `sqrt(dot(x, x))` underflows to zero or overflows to `Inf`. Expected steps,
