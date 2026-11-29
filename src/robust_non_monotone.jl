@@ -130,25 +130,29 @@ function CommonSolve.solve!(cache::RobustNonMonotoneLineSearchCache, u, du)
             α₊, ReturnCode.Success
         )
 
-        α₊ *= clamp(
-            α₊ * f_norm_old / (f_norm + (T(2) * α₊ - T(1)) * f_norm_old),
-            cache.τ_min,
-            cache.τ_max
-        )
+        α₊ *= shrink_factor(cache, α₊, f_norm, f_norm_old)
 
         f_norm = ϕ(-α₋)
         f_norm ≤ f_bar + η - cache.γ * α₋ * f_norm_old && return LineSearchSolution(
             -α₋, ReturnCode.Success
         )
 
-        α₋ *= clamp(
-            α₋ * f_norm_old / (f_norm + (T(2) * α₋ - T(1)) * f_norm_old),
-            cache.τ_min,
-            cache.τ_max
-        )
+        α₋ *= shrink_factor(cache, α₋, f_norm, f_norm_old)
     end
 
     return LineSearchSolution(T(cache.σ₁), ReturnCode.Failure)
+end
+
+"""
+    shrink_factor(cache, α, f_norm, f_norm_old)
+
+The factor that shrinks a rejected step `α` with trial merit `f_norm` and current merit `f_norm_old`, clamped to
+`[τ_min, τ_max]`. A non-finite trial merit reads as `+Inf`, so the step shrinks by `τ_min`; a NaN merit would otherwise
+make every later step NaN.
+"""
+function shrink_factor(cache::RobustNonMonotoneLineSearchCache, α, f_norm, f_norm_old)
+    isfinite(f_norm) || return cache.τ_min
+    return clamp(α * f_norm_old / (f_norm + (2 * α - 1) * f_norm_old), cache.τ_min, cache.τ_max)
 end
 
 function callback_into_cache!(cache::RobustNonMonotoneLineSearchCache, fu)
@@ -209,9 +213,9 @@ function solve_traced(cache::RobustNonMonotoneLineSearchCache, u, du, T)
 
         r₊ = α₊ * f_norm_old / (f₊ + (2 * α₊ - 1) * f_norm_old)
         r₋ = α₋ * f_norm_old / (f₋ + (2 * α₋ - 1) * f_norm_old)
-        # XLA's clamp maps NaN to a bound; Julia's clamp propagates it.
-        α₊ = α₊ * ifelse(isnan(r₊), r₊, clamp(r₊, τ_min, τ_max))
-        α₋ = α₋ * ifelse(isnan(r₋), r₋, clamp(r₋, τ_min, τ_max))
+        # A non-finite trial merit shrinks by `τ_min`, as `shrink_factor` does on the host.
+        α₊ = α₊ * ifelse(isfinite(f₊), clamp(r₊, τ_min, τ_max), τ_min)
+        α₋ = α₋ * ifelse(isfinite(f₋), clamp(r₋, τ_min, τ_max), τ_min)
         iter = iter + 1
     end
 
